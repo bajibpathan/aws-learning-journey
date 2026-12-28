@@ -1,0 +1,70 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Deploy an Application Load Balancer with a target gropu in the existing VPC public subnets. The target group will be created with a single EC2 instance as the target.
+
+
+Parameters:
+  VpcName:
+    Type: String
+    Description: "Name of the existing VPC (used for cross-stack reference)"
+
+Resources:
+  #Application Load Balancer
+  AppLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub "${VpcName}-alb"
+      Subnets:
+        !Split
+          - ","
+          - !ImportValue
+            'Fn::Sub': "${VpcName}-PublicSubnets"
+      SecurityGroups:
+        - !ImportValue
+          'Fn::Sub': "${VpcName}-LoadBalancerSGId"
+      Scheme: internet-facing
+      Type: application
+      IpAddressType: ipv4
+      Tags:
+        - Key: Name
+          Value: !Sub "${VpcName}-alb"
+      
+  # Target Group
+  WebTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties: 
+      Name: !Sub "${VpcName}-tg"
+      VpcId: !ImportValue
+        'Fn::Sub': "${VpcName}-VPCId"
+      Protocol: HTTP
+      Port: 80
+      TargetType: instance
+      HealthCheckProtocol: HTTP
+      HealthCheckPort: "80"
+      HealthCheckPath: /
+      Matcher:
+        HttpCode: 200
+
+  # Listener
+  ALBListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref AppLoadBalancer
+      Protocol: HTTP
+      Port: 80
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref WebTargetGroup
+
+Outputs:
+  LoadBalancerDNS:
+    Description: "DNS name of the Application Load Balancer"
+    Value: !GetAtt AppLoadBalancer.DNSName
+    Export: 
+      Name: !Sub "${VpcName}-ALBDNS"
+
+  TargetGroupARN:
+    Description: "ARN of the Target Group"
+    Value: !Ref WebTargetGroup
+    Export:
+      Name: !Sub "${VpcName}-TargetGroupArn"  
